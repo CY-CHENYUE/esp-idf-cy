@@ -2,7 +2,7 @@
 """Finite, non-interactive serial capture for agent-driven ESP-IDF verification.
 
 Unlike esp-idf-monitor, this tool intentionally does not require a TTY. It only
-captures serial output, optionally performs a hard reset, and can stop when a
+captures serial output, optionally attempts a control-line reset, and can stop when a
 regular expression is observed. Rich address decoding remains the job of the
 official interactive monitor when a human terminal is available.
 """
@@ -211,7 +211,11 @@ def project_baud(project: Optional[str]) -> Optional[int]:
 
 
 def hard_reset(port: serial.SerialBase) -> None:
-    """Match the official monitor's basic EN/RTS hard-reset sequence."""
+    """Attempt the official monitor's EN/RTS sequence.
+
+    A successful serial API call cannot prove that this board actually wires RTS
+    to EN, so callers must report the physical reset effect as unverified.
+    """
     # ESP USB-UART auto-reset circuits invert these pyserial levels:
     # True is electrical LOW (assert EN reset), False is HIGH (release EN).
     port.setRTS(True)
@@ -303,7 +307,11 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--baud", type=int, help="Baud rate; defaults to project metadata, then 115200")
     result.add_argument("--timeout", type=float, default=30.0, help="Maximum capture time in seconds")
     result.add_argument("--expect", help="Exit successfully as soon as this regular expression matches")
-    result.add_argument("--reset", action="store_true", help="Hard-reset the target before capture")
+    result.add_argument(
+        "--reset",
+        action="store_true",
+        help="Attempt a serial control-line reset before capture",
+    )
     return result
 
 
@@ -370,11 +378,15 @@ def main() -> int:
             if not modem_control_is_unsupported(exc) and not isinstance(exc, AttributeError):
                 print(f"WARN=unable to clear serial input buffer: {exc}", file=sys.stderr)
         if args.reset:
+            print("RESET_ATTEMPT=control_line", file=sys.stderr)
             try:
                 hard_reset(port)
-                print("RESET=hard", file=sys.stderr)
+                print("RESET_CONTROL_API=ok", file=sys.stderr)
             except (OSError, serial.SerialException) as exc:
-                print(f"WARN=hard reset control-line operation failed: {exc}", file=sys.stderr)
+                status = "unsupported" if modem_control_is_unsupported(exc) else "error"
+                print(f"RESET_CONTROL_API={status}", file=sys.stderr)
+                print(f"WARN=control-line reset attempt failed: {exc}", file=sys.stderr)
+            print("RESET_EFFECT=unverified", file=sys.stderr)
 
         while time.monotonic() < deadline:
             try:

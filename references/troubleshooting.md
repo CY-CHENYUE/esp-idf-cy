@@ -1,7 +1,7 @@
 # esp-idf-cy · 排错剧本
 
 按「现象 → 原因 → 动作」组织。给用户的指引要转译成动作("按住 BOOT 键"),不要甩原始报错。
-这些条目是已知模式，不代替实机证据；报错不完全吻合时先调查，不要机械套解法。最近复核：2026-07-13。
+这些条目是已知模式，不代替实机证据；报错不完全吻合时先调查，不要机械套解法。最近复核：2026-07-26。
 
 ### ESP-IDF或项目路径含空格 / CMake 找不到组件
 - 原因:ESP-IDF 官方明确不支持 IDF 和项目路径含空白。即使 shell 参数引用完全正确,构建仍可能失败。
@@ -110,32 +110,41 @@
   CP210x 一般自动装。
 
 ### flash 连不上 / "Failed to connect" / 板子没进下载模式
-这不是终态失败,是板子没就绪。标准应对(见 SKILL.md 烧录节):
-1. 告诉用户按键顺序:**按住 BOOT(GPIO0)不放 → 点按 RESET(EN)→ 松开 BOOT**;
-   没有 RESET 键就按住 BOOT 重新插 USB。
-2. 端口不见时跑 `wait-port.sh -t 90`;它只返候选口,多口会拒绝自动选择。
-3. 对候选口重跑 `identify-device.sh -p <口>`,芯片型号和 MAC 与用户确认的设备一致才重试。
-4. 重试仍连不上:换低波特率 `-b 115200`;换线(充电线没数据脚)、换 USB 口(别过 hub)。
-5. 手动下载模式烧完进入 post-flash 两阶段门禁,不要把 flash 退出 0 当成应用已经运行。
+这不是终态失败,但也不能只凭报错断言板子未进下载模式。开发板可能有自动 DTR/RTS、原生
+USB 下载、BOOT+RESET、仅 BOOT、下载 strap 跳线或厂商自定义电路。标准应对(见 SKILL.md 烧录节):
+1. 自动连接尚未尝试时先自动尝试,用户不碰按键。已经能与 ROM 通信、刚完成手动进入动作或正在等
+   USB 重枚举时,**不要再次按 BOOT**。
+2. 只有自动连接失败且确认尚未进入下载模式时,才按具体板子选一个入口:
+   - BOOT + RESET/EN:按住 BOOT → 点按 RESET/EN → 松开 BOOT。
+   - 只有 BOOT:按住 BOOT → 真正断电再上电 → 松开 BOOT。电池/外部供电仍在时只拔 USB 不算断电。
+   - 没有 BOOT:查当前芯片资料和板型说明/原理图,确认真实的下载 strap 焊盘、跳线或厂商恢复方式;
+     不要猜。S3 常见 GPIO0,C3/C6 常见 GPIO9,且其他 strap 条件也可能参与;普通上电不会自动满足下载组合。
+3. 端口不见时跑 `wait-port.sh -t 90`;它只返候选口,多口会拒绝自动选择。
+4. 对候选口重跑 `identify-device.sh -p <口>`,芯片型号和 MAC 与用户确认的设备一致才重试。
+5. 重试仍连不上:换低波特率 `-b 115200`;换线(充电线没数据脚)、换 USB 口(别过 hub)。
+6. 手动下载模式烧完进入 post-flash 两阶段门禁,不要把 flash 退出 0 当成应用已经运行。
 
 ### 手动下载模式:flash 成功但新程序不跑
 - 原因:手动 BOOT 是本轮历史,不能从端口名可靠反推。部分原生 USB 下载路径的默认 reset 只做
   core reset,不会重新采样 strapping 引脚,板子可能继续留在 ROM 下载模式。
 - 动作:在仍是烧录口时先运行
   `post-flash-check.sh prepare -p <口> -m <确认MAC> --download-entry manual` 完成最后验身;
-  记下输出的 `POST_FLASH_SESSION`,然后让用户**松开 BOOT,按 RESET/EN 或重新上电**;完成后运行
+  记下输出的 `POST_FLASH_SESSION`,再按板级电路恢复正常启动。只释放本轮实际使用且仍拉低的
+  BOOT/下载 strap 条件,绝不再次按 BOOT;有 RESET/EN 就点按一次,没有则切断全部供电后再上电。完成后运行
   `post-flash-check.sh verify --session <token> -C <proj> -e <应用健康标志>`。
-- 顺序红线:最终 RESET/上电后不能再跑 `identify-device.sh`。它内部调用 esptool,会主动进入/连接
+- 顺序红线:最终恢复正常启动后不能再跑 `identify-device.sh`。它内部调用 esptool,会主动进入/连接
   ROM 并再次改变启动状态;verify 只能校验 prepare session、重扫端口,再用串口控制线做一次受控
   reset 并采集应用日志。
 - 恢复红线:不要默认用 `--after watchdog-reset`。它不适用于所有芯片,C6 原生 USB 上可能导致
-  端口消失并需要断电恢复;跨芯片保守兜底是物理 RESET/EN 或重新上电。
+  端口消失并需要断电恢复;跨芯片保守兜底是保持下载 strap 释放,再用该板真实具备的 RESET/EN、
+  完整断电上电或厂商恢复方式。
 
 ### post-flash 结果怎么解释
 - `POST_FLASH_READY=yes`/rc=0:只在已完成 prepare 身份重验、应用 `-e` 命中且未见 ROM 下载
   签名时出现。flash 退出 0、`ESP-ROM`、`rst:`、普通 boot 行都不等于应用健康。
 - `DOWNLOAD_MODE_SUSPECTED=yes`/rc=20:本轮新鲜日志看到了 `DOWNLOAD_BOOT(...)`、
-  `DOWNLOAD(USB/UART0...)` 或 `waiting for download`;让用户释放 BOOT 后物理恢复再 verify。
+  `DOWNLOAD(USB/UART0...)` 或 `waiting for download`;按 `ENTRY_MODE` 和板级电路恢复正常启动:
+  只有确实手动拉低过 BOOT/下载 strap 才释放它,从未按过 BOOT 就不要提示“松开 BOOT”。
 - `DOWNLOAD_MODE_SUSPECTED=unknown`:无日志、端口消失或 expect 未命中都只能算未知。应用禁用 USB、
   重配 USB 引脚、深睡或崩溃同样可能没日志,不能都误判成下载模式。
 - `port_ambiguous`/rc=3:系统里有多个串口,必须选择或暂时拔掉无关设备。macOS `/dev/cu.*` 和
@@ -148,7 +157,8 @@
 ### S3 特有:烧完串口从系统消失
 - 原因:固件行为——重配了 USB 引脚(S3 是 GPIO19/20)、禁用了 USB-Serial/JTAG、或进了深睡。
   **不是驱动坏了。**
-- 动作:按住 BOOT + 点按 RESET 进下载模式(此时端口会回来)→ 重烧正确的固件。
+- 动作:若目标是先验证刚烧好的应用,保持 BOOT 释放并按板级方式恢复正常启动;只有已经决定重烧、
+  自动下载又失败时,才按该板实际具备的 BOOT+RESET/EN、BOOT+完整断电上电或厂商恢复方式进入下载模式。
 
 ### 端口被占用 / flash 报 busy
 - 原因:上一个 monitor 进程没退干净(它独占串口)。

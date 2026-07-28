@@ -53,18 +53,25 @@ expect_rc 64 run_check verify --identity-reverified -C "$TMP/project" -e READY
 pass parameters
 
 rm -f "$LOG"; prepare_session manual 20
-printf '%s\n' "$OUT" | grep -q '^ACTION_REQUIRED=release_boot_then_reset_or_power_cycle$' || fail manual-action
+printf '%s\n' "$OUT" | grep -q '^ACTION_REQUIRED=restore_normal_boot_for_board$' || fail manual-action
+printf '%s\n' "$OUT" | grep -q '^NORMAL_BOOT_RECOVERY_REQUIRED=yes$' || fail manual-recovery-required
 printf '%s\n' "$OUT" | grep -q '^IDENTITY_REVERIFIED=yes$' || fail manual-identity
 printf '%s\n' "$OUT" | grep -q '^PRE_RESET_IDENTITY=matched$' || fail prepare-pre-reset-identity
 printf '%s\n' "$OUT" | grep -q '^CURRENT_PORT_IDENTITY=matched$' || fail prepare-current-identity
 printf '%s\n' "$OUT" | grep -q '^PORT_SELECTION=original$' || fail prepare-port-selection
+printf '%s\n' "$OUT" | grep -q '^RESET_REQUIRED=' && fail legacy-reset-required
 grep -q '^WAIT\|^MONITOR' "$LOG" && fail prepare-called-verify
 pass prepare-manual
 
 prepare_session unknown 20
 printf '%s\n' "$OUT" | grep -q '^ENTRY_MODE=unknown$' || fail unknown-mode
+printf '%s\n' "$OUT" | grep -q '^ACTION_REQUIRED=restore_normal_boot_for_board$' || fail unknown-action
+printf '%s\n' "$OUT" | grep -q '^NORMAL_BOOT_RECOVERY_REQUIRED=yes$' || fail unknown-recovery-required
 prepare_session automatic 0
+printf '%s\n' "$OUT" | grep -q '^POST_FLASH_STATE=prepared$' || fail automatic-prepared
 printf '%s\n' "$OUT" | grep -q '^POST_FLASH_READY=no$' || fail prepare-not-ready
+printf '%s\n' "$OUT" | grep -q '^ACTION_REQUIRED=none$' || fail automatic-action
+printf '%s\n' "$OUT" | grep -q '^NORMAL_BOOT_RECOVERY_REQUIRED=no$' || fail automatic-no-recovery
 pass prepare-entry-modes
 
 expect_rc 5 run_check FAKE_OBSERVED_MAC=AA:BB:CC:DD:EE:FF prepare -p COM5 -m 7C:DF:A1:12:34:56
@@ -130,11 +137,16 @@ prepare_session automatic 0
 expect_rc 2 run_check FAKE_WAIT_MODE=none verify --session "$SESSION" -C "$TMP/project" -e READY
 pass verify-port-errors
 
-prepare_session manual 20
-expect_rc 20 run_check FAKE_MONITOR_MODE=rom verify --session "$SESSION" -C "$TMP/project" -e DOWNLOAD
-printf '%s\n' "$OUT" | grep -q '^DOWNLOAD_MODE_SUSPECTED=yes$' || fail rom-state
-printf '%s\n' "$OUT" | grep -q '^ROM_SIGNATURE=download_boot$' || fail rom-signature
-pass verify-rom
+for mode_and_rc in 'manual 20' 'unknown 20' 'automatic 0'; do
+  mode="${mode_and_rc%% *}"; prepare_rc="${mode_and_rc##* }"
+  prepare_session "$mode" "$prepare_rc"
+  expect_rc 20 run_check FAKE_MONITOR_MODE=rom verify --session "$SESSION" -C "$TMP/project" -e DOWNLOAD
+  printf '%s\n' "$OUT" | grep -q '^DOWNLOAD_MODE_SUSPECTED=yes$' || fail "rom-state-$mode"
+  printf '%s\n' "$OUT" | grep -q '^ACTION_REQUIRED=restore_normal_boot_for_board$' || fail "rom-action-$mode"
+  printf '%s\n' "$OUT" | grep -q '^NORMAL_BOOT_RECOVERY_REQUIRED=yes$' || fail "rom-recovery-$mode"
+  printf '%s\n' "$OUT" | grep -q '^ROM_SIGNATURE=download_boot$' || fail "rom-signature-$mode"
+done
+pass verify-rom-entry-modes
 
 # Diagnostic prose and firmware text cannot inject or fake control KV.
 prepare_session automatic 0

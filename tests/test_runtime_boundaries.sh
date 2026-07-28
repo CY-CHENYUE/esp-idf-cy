@@ -55,19 +55,21 @@ pass identify-boundaries
 # 自包含 fake pyserial:覆盖打开失败、读取失败、expect 超时、零数据成功和统计输出。
 mkdir -p "$TMP/fake-serial"
 printf '%s\n' \
+  'import errno' \
   'class SerialException(Exception): pass' \
   'class SerialBase: pass' \
   'class Port(SerialBase):' \
   '    def __init__(self, url): self.url=url; self.rts=False; self.dtr=False; self.sent=False' \
   '    @property' \
-  '    def in_waiting(self): return 8 if self.url == "data://" and not self.sent else 0' \
+  '    def in_waiting(self): return 8 if self.url in ("data://", "unsupported://") and not self.sent else 0' \
   '    def open(self):' \
   '        if self.url == "fail://": raise SerialException("fixture open failure")' \
-  '    def setRTS(self, value): pass' \
+  '    def setRTS(self, value):' \
+  '        if self.url == "unsupported://" and value is True: raise OSError(errno.ENOTTY, "fixture has no modem control")' \
   '    def setDTR(self, value): pass' \
   '    def read(self, size):' \
   '        if self.url == "readfail://": raise SerialException("fixture read failure")' \
-  '        if self.url == "data://" and not self.sent: self.sent=True; return b"READY=1\n"' \
+  '        if self.url in ("data://", "unsupported://") and not self.sent: self.sent=True; return b"READY=1\n"' \
   '        return b""' \
   '    def close(self): pass' \
   'def serial_for_url(url, **kwargs): return Port(url)' >"$TMP/fake-serial/serial.py"
@@ -108,6 +110,17 @@ printf '%s\n' "$OUT" | grep -q '^DATA_SEEN=yes$' || fail serial-data-seen
 printf '%s\n' "$OUT" | grep -q '^CAPTURE_BYTES=8$' || fail serial-data-bytes
 printf '%s\n' "$OUT" | grep -q '^EXPECT_MATCH=yes$' || fail serial-data-expect
 pass serial-data
+
+# 没有 DTR/RTS 的板级/串口能力不能被误报成“硬复位已确认”。
+# 控制线尝试失败后仍应继续采集，并可凭应用证据成功退出。
+expect_rc 0 env PYTHONPATH="$TMP/fake-serial" python3 "$SERIAL_MONITOR" \
+  --port unsupported:// --timeout 0.5 --expect READY=1 --reset
+printf '%s\n' "$OUT" | grep -q '^RESET_ATTEMPT=control_line$' || fail serial-reset-attempt
+printf '%s\n' "$OUT" | grep -q '^RESET_CONTROL_API=unsupported$' || fail serial-reset-unsupported
+printf '%s\n' "$OUT" | grep -q '^RESET_EFFECT=unverified$' || fail serial-reset-unverified
+printf '%s\n' "$OUT" | grep -q '^RESET=hard$' && fail serial-reset-false-confirmation
+printf '%s\n' "$OUT" | grep -q '^EXPECT_MATCH=yes$' || fail serial-reset-continued-capture
+pass serial-reset-unsupported-degrades
 
 # shell wrapper 应在进入 IDF 环境前拒绝缺值/非法 timeout/baud。
 for args in '-p' '-t' '-b' '-e -R' '-p COM1 -t 0' '-p COM1 -t inf' '-p COM1 -b 0' '-p COM1 -b -1'; do

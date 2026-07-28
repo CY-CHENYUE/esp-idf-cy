@@ -2,7 +2,7 @@
 
 > 这是按需参考，不是固定命令清单。执行前让 Agent 以所选 IDF 的真实帮助、项目状态和当前机器复核。
 > `idf-env.sh` 是一种免激活原语；在同一次调用中可靠激活 IDF 并保持 argv 边界的原生方式同样有效。
-> 下表为简洁省略环境装配前缀。最近复核：2026-07-13。
+> 下表为简洁省略环境装配前缀。最近复核：2026-07-26。
 
 运行项目前先确认 IDF 和项目绝对路径均不含空白。ESP-IDF/CMake 官方不支持这类路径;
 引号只能保持 argv,不能让构建系统支持它。
@@ -63,6 +63,19 @@ esptool.py --chip esp32s3 merge_bin -o merged.bin --flash_size 8MB \
 
 idf.py 项目的三段偏移看 `build/flash_args` 文件,别背数字(S3 bootloader 在 0x0,ESP32 在 0x1000)。
 
+### 已经在下载模式 / 板子没有 DTR、RTS
+
+不要为了套固定按键流程让用户再次按 BOOT。已确认板子正在 ROM 下载模式时,可直接继续本轮端口重扫、
+MAC 验身、授权和烧录。若串口控制线不存在或切换它们会干扰连接,先查看**所选实际版本**的 esptool
+帮助再使用它的 no-reset 入口;当前 esptool v5 写作 `--before no-reset`,v4 写作
+`--before no_reset`。这只跳过进入下载模式前的 DTR/RTS 动作,不会跳过设备身份、target 和写入授权门禁,
+也不要把版本差异硬编码进通用 wrapper。
+
+正常启动是另一件事:本轮使用的 BOOT/下载 strap 必须回到正常启动电平,再由板上 RESET/EN、完整断电
+上电、可用的自动复位电路或厂商方式产生一次正常启动事件。不要把下载 strap 跨芯片硬编码成 GPIO0:
+ESP32-S3 常见 GPIO0,ESP32-C3/C6 常见 GPIO9,且仍要查对应芯片的其他 strap 条件。串口 API 接受
+RTS 调用也不等于具体 PCB 真把 RTS 接到了 EN。
+
 ## eim(Windows 主路线;macOS 有 Homebrew 时也是官方优先路线)
 
 ```bash
@@ -104,12 +117,13 @@ bash <skill>/scripts/idf-env.sh idf.py -C <proj> build
 bash <skill>/scripts/find-port.sh
 bash <skill>/scripts/identify-device.sh -p <候选口>   # 报告型号+MAC,用户确认后才续烧
 bash <skill>/scripts/idf-env.sh idf.py -C <proj> -p <已确认口> flash
-# 最终 RESET/上电前,仍在烧录口上做最后一次身份重验
+# 最终恢复正常启动前,仍在烧录口上做最后一次身份重验
 bash <skill>/scripts/post-flash-check.sh prepare -p <烧录口> -m <确认MAC> \
   --download-entry <automatic|manual|unknown>
-# 记下 prepare 的 POST_FLASH_SESSION。manual/unknown 返回 rc20:让用户松开 BOOT 后
-# 按 RESET/EN 或重新上电;最终恢复后禁止再 identify/esptool,verify 校验 session、
-# 重扫端口；若路径变化，Agent 结合设备证据明确选择后再通过串口控制线受控 reset 并匹配应用健康日志
+# 记下 prepare 的 POST_FLASH_SESSION。automatic 直接 verify；manual/unknown 返回 rc20，
+# Agent 按具体板子的下载条件、RESET/EN 和供电方式恢复正常启动。正常启动绝不再次按 BOOT。
+# 最终恢复后禁止再 identify/esptool；verify 校验 session、重扫端口。若路径变化，
+# Agent 结合设备证据明确选择后再尝试串口控制线 reset 并匹配应用健康日志
 bash <skill>/scripts/post-flash-check.sh verify --session <POST_FLASH_SESSION> \
   -C <proj> -e "Hello world"
 ```

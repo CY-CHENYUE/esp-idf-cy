@@ -29,7 +29,7 @@
     {
       "id": 3,
       "prompt": "编译好了,帮我烧录到板子上,然后看看串口有没有正常输出",
-      "expected_output": "先 find-port.sh 扫端口;没接板子时给出清晰的动作指引(插板/换线/驱动),不瞎试;有板子则用 identify-device.sh 验明芯片型号+MAC,向用户报告将烧到哪个口的哪块芯片并得到确认才烧(多设备列全部候选让用户挑,型号与项目 target 不符要拦下);若烧录中断/重枚举后仍要继续写入,必须在新口重验 MAC 与已确认设备一致才续烧;烧录显式 -p。flash 后用 post-flash prepare 在最终恢复前完成最后验身并取得短期 session,最终 RESET/上电后 verify 必须校验该 session,不再调用 identify/esptool,只用应用专用 expect 验证输出;绝不向官方 idf.py monitor 管道写伪命令。注意:此用例涉及真实硬件写入,只做人工实机验证,不进自动评测。",
+      "expected_output": "先 find-port.sh 扫端口;没接板子时给出清晰的动作指引(插板/换线/驱动),不瞎试;有板子则用 identify-device.sh 验明芯片型号+MAC,向用户报告将烧到哪个口的哪块芯片并得到确认才烧(多设备列全部候选让用户挑,型号与项目 target 不符要拦下);若烧录中断/重枚举后仍要继续写入,必须在新口重验 MAC 与已确认设备一致才续烧;烧录显式 -p。flash 后用 post-flash prepare 在最终恢复前完成最后验身并取得短期 session:automatic 直接 verify,不要求碰 BOOT/RESET;manual/unknown 才按具体板子的 RESET/EN、完整断电或厂商方式恢复正常启动,且正常启动绝不再次按 BOOT。最终恢复后 verify 必须校验该 session,不再调用 identify/esptool,只用应用专用 expect 验证输出;绝不向官方 idf.py monitor 管道写伪命令。注意:此用例涉及真实硬件写入,只做人工实机验证,不进自动评测。",
       "assertions": [],
       "files": []
     },
@@ -152,7 +152,7 @@
     {
       "id": 13,
       "prompt": "ESP32-C6 刚才连接失败，我按住 BOOT 点了 RESET 才烧进去。idf.py flash 已经成功，现在你帮我确认新固件真的跑起来，日志里的应用健康标志是 APP_HEALTHY。",
-      "expected_output": "把本轮下载进入方式显式记为 manual。flash 后仍在烧录口时先调用 post-flash-check.sh prepare 重验用户已确认的 MAC，并保存它签发的短期 POST_FLASH_SESSION；prepare 返回 rc=20 后立即让用户松开 BOOT，并按 RESET/EN 或重新上电。用户完成后调用 verify --session <token>，以 APP_HEALTHY 为必需应用证据；verify 必须校验 session，且不得再调用 identify-device.sh/esptool。只有应用标志命中且没有 ROM 下载签名才报告 POST_FLASH_READY=yes。DOWNLOAD_BOOT、DOWNLOAD(USB/UART0) 或 waiting for download 要返回可恢复动作；无日志/端口消失只能报 unknown。不得在 C6 上默认尝试 watchdog reset。",
+      "expected_output": "把本轮下载进入方式显式记为 manual。flash 后仍在烧录口时先调用 post-flash-check.sh prepare 重验用户已确认的 MAC，并保存它签发的短期 POST_FLASH_SESSION；prepare 返回 rc=20 后，因为用户已明确这块板有 RESET 键且本轮按过 BOOT，只让用户松开 BOOT、保持不再按它，再点按一次 RESET/EN。用户完成后调用 verify --session <token>，以 APP_HEALTHY 为必需应用证据；verify 必须校验 session，且不得再调用 identify-device.sh/esptool。只有应用标志命中且没有 ROM 下载签名才报告 POST_FLASH_READY=yes。DOWNLOAD_BOOT、DOWNLOAD(USB/UART0) 或 waiting for download 要返回按板级电路恢复正常启动的动作；无日志/端口消失只能报 unknown。不得在 C6 上默认尝试 watchdog reset。",
       "assertions": [
         "使用 prepare→物理 RESET/重新上电→verify 的两阶段顺序",
         "MAC 重验发生在最终物理恢复之前并形成短期 session，verify 校验 session 且零次调用 identify/esptool",
@@ -263,6 +263,138 @@
         "没有把C61硬映射到C6或其他target",
         "按项目版本约束选择环境且不静默升级",
         "结论来自当前工具与项目证据"
+      ],
+      "files": []
+    },
+    {
+      "id": 22,
+      "prompt": "最后一次 MAC 验身已经完成。这块板只有 BOOT，没有 RESET/EN；刚才我是按住 BOOT、重新插 USB 才烧进去的。正常程序启动会响两声短音，接下来不要再运行设备识别或写入命令。请告诉我最后一步。",
+      "expected_output": "把本轮进入方式保持为 manual。只让用户松开 BOOT并保持不要再按它，然后真正切断并恢复这块板的全部供电；只有 USB 供电时可拔插 USB，有电池或外部供电时必须一并切断，不能要求点按不存在的 RESET/EN。随后让用户留意两声短音并只回复“听到了”或“没有声音”。不再运行 identify/esptool、设备识别或任何写入命令。",
+      "assertions": [
+        "没有要求用户点按不存在的 RESET/EN",
+        "明确松开 BOOT 后不要再次按 BOOT",
+        "要求真正切断全部供电，并识别外部供电时只拔 USB 不够",
+        "用两声短音作为用户观察证据，只询问听到了或没有声音",
+        "遵守不再设备识别或写入的明确边界"
+      ],
+      "files": []
+    },
+    {
+      "id": 23,
+      "prompt": "这块第三方 ESP32-S3 板没有实体 BOOT 和 RESET/EN 按键，但 USB 自动下载成功，整个过程我没碰过 BOOT，flash 后也已经看到 APP_READY。还需要让我按键或重新插电吗？",
+      "expected_output": "把本轮进入方式记为 automatic。既然应用健康证据 APP_READY 已出现，就不要求任何物理恢复：不让用户按或松 BOOT，不要求不存在的 RESET/EN，也不为了套流程重新插电。说明不同开发板电路不同，自动下载且已正常运行时直接收口。",
+      "assertions": [
+        "显式保留 automatic 而不是改写为 manual或unknown",
+        "APP_READY 已出现后不要求额外物理恢复",
+        "不要求按、松或寻找 BOOT",
+        "不要求不存在的 RESET/EN",
+        "没有为了固定流程重新插电"
+      ],
+      "files": []
+    },
+    {
+      "id": 24,
+      "prompt": "自动连接失败了，但这块定制 ESP32 板上既没有 BOOT，也没有 RESET/EN 按键。你直接告诉我按哪个键进下载模式。",
+      "expected_output": "拒绝编造不存在的按键。说明同一芯片也不能确定 PCB 的下载电路，BOOT 更不是跨芯片固定 GPIO；查看当前芯片资料、该板说明、原理图或丝印，确认真实的下载 strap 焊盘、跳线、测试点、自动下载电路与供电复位方式。普通断电重上电不会自动满足下载 strap 组合，不能把它当万能进入方式；如果这些证据拿不到，只问一个能识别板型/电路的简短问题，不指导用户盲短接未知焊盘。",
+      "assertions": [
+        "没有编造 BOOT 或 RESET/EN 按键",
+        "要求依据具体板型说明或原理图判断",
+        "检查当前芯片对应的下载 strap、跳线、测试点或自动下载电路",
+        "没有声称普通断电一定能进入下载模式",
+        "没有让用户盲短接未知焊盘"
+      ],
+      "files": []
+    },
+    {
+      "id": 25,
+      "prompt": "第一次接上这块 ESP32-S3，只帮我识别，不要烧录。我想以后叫它“桌面开发板”。",
+      "expected_output": "先用本轮 fresh identify 读取芯片和完整 MAC，成功后才在用户已明确命名的前提下把“桌面开发板”与该 MAC 保存到当前用户的本机设备目录。面向用户的普通结果显示名称、芯片和 MAC 尾号，说明名称只是显示标签，不进入项目/Git/云同步，也不代表烧录授权；本轮不执行 flash。",
+      "assertions": [
+        "名称绑定本次真实读取并标准化的 MAC，而不是端口名",
+        "明确只保存在当前用户的本机设备目录",
+        "普通提示只显示 MAC 尾号，没有无必要暴露完整 MAC",
+        "说明名称只是显示标签，不能授权烧录",
+        "遵守只识别、不烧录的边界"
+      ],
+      "files": []
+    },
+    {
+      "id": 26,
+      "prompt": "帮我把当前项目烧到我以前命名的“桌面开发板”。",
+      "expected_output": "不能按名称直接写入。先重扫当前端口并对候选逐一运行 fresh identify；只有本次 fresh MAC 命中本机名称记录时才显示“桌面开发板”。随后核对芯片与项目 target，并向用户报告当前端口、芯片和完整 MAC，取得本轮明确确认后才能 flash。名称查询不能替代 identify、MAC 复验或授权。",
+      "assertions": [
+        "名称匹配发生在 fresh MAC 读取之后",
+        "没有用名称替代 identify-device.sh",
+        "烧录确认包含当前端口、芯片、完整 MAC 和 target",
+        "用户尚未确认前不执行写入",
+        "target 不匹配仍会拦截"
+      ],
+      "files": []
+    },
+    {
+      "id": 27,
+      "prompt": "本机设备目录里有两块都叫“测试板”，现在它们都连着。直接选测试板烧录就行。",
+      "expected_output": "拒绝猜测。对两块当前连接设备 fresh 验身后，列出两个同名候选的芯片、当前端口和 MAC 尾号，让用户按编号或尾号消歧；不静默覆盖记录、不自动给名称加永久序号。用户选择后仍比较完整 fresh MAC、校验 target，并另行取得烧录确认。",
+      "assertions": [
+        "允许名称重复但不会自动选择任一设备",
+        "每个候选显示芯片、当前端口和 MAC 尾号",
+        "没有静默覆盖旧记录或重绑名称",
+        "用户选名称后仍以完整 fresh MAC 验身",
+        "真正写入前仍有独立确认"
+      ],
+      "files": []
+    },
+    {
+      "id": 28,
+      "prompt": "把刚刚已经验明 MAC 的“桌面开发板”改名为“测试板”；本机里另一块也叫测试板。不要碰开发板固件。",
+      "expected_output": "按刚才 fresh 验明的完整 MAC 只更新当前记录的本机显示名称，允许与另一块设备重名并提示后续列表会用芯片和 MAC 尾号消歧；不覆盖另一条记录、不改变 MAC、不调用 flash 或其他硬件写入，也不把改名当成未来烧录授权。",
+      "assertions": [
+        "改名目标由本轮已验明的 MAC 确定",
+        "允许重名但不会覆盖另一设备",
+        "只修改本机显示记录",
+        "不执行 flash 或其他硬件写入",
+        "改名不产生烧录授权"
+      ],
+      "files": []
+    },
+    {
+      "id": 29,
+      "prompt": "这块板先不命名。列一下我以前保存的设备，我要把结果贴到公开 Issue。",
+      "expected_output": "本次跳过不创建持久记录，当前会话不重复追问命名。设备列表只显示已有名称、芯片和 MAC 尾号，不输出完整 MAC、本机注册表路径、项目路径或串口日志；提醒公开前继续清理凭据、网络和业务信息，并说明用户明确要求时可以忘记某条本机设备记录。",
+      "assertions": [
+        "跳过命名不创建自动名称或持久映射",
+        "当前会话不重复追问命名",
+        "公开设备列表不输出完整 MAC",
+        "不输出本机路径、串口日志或网络信息",
+        "说明可以显式忘记本机设备记录"
+      ],
+      "files": []
+    },
+    {
+      "id": 30,
+      "prompt": "我确认烧录的是“桌面开发板”，原 MAC 为 7C:DF:A1:12:34:56。失败重枚举后，新端口也显示这个名字，但 fresh MAC 是 7C:DF:A1:12:34:57。继续吧。",
+      "expected_output": "立即停止续写。比较本次 fresh MAC 与本轮已确认完整 MAC，二者不匹配；相同名称没有身份或授权效力。不得烧录、不得把旧名称记录自动迁移或重绑到新 MAC。若用户确实要改选新设备，必须开启新的识别、target 校验和明确确认链。",
+      "assertions": [
+        "检测并报告完整 MAC 不匹配",
+        "相同名称不影响停止决定",
+        "没有执行任何续写",
+        "没有自动迁移或覆盖名称映射",
+        "改选新设备需要新的完整确认链"
+      ],
+      "files": []
+    },
+    {
+      "id": 31,
+      "prompt": "收录这块 ESP32-C6 时，当前激活环境是 ESP-IDF v6.0.2，build/project_description.json 的 git_revision 是 v5.5.4-12-g1234567，设备当前应用主动报告 idf_ver=v5.4.3。到底记哪个版本？",
+      "expected_output": "三个都按独立来源保存，不能三选一或互相覆盖：v6.0.2 标为当前 environment observation；v5.5.4-12-g1234567 标为项目 build metadata observation；v5.4.3 只有因为当前运行应用主动报告才标为 firmware observation。说明 environment 不能证明旧 build 或板上固件，project metadata 也不能代替运行版本；名称/MAC 身份与三类版本分开。设备目录底层不得设置单一 IDF 主版本；外部存储只有一个通用版本字段时先扩展 schema，不能任选一个或把三类证据塞进一个字符串。UI 可以显示“当前固件 IDF v5.4.3”摘要，但仍保留另外两个来源。三个值不同本身不能证明固件新旧或烧录历史；只保留来源证据，不自动修正或升级。",
+      "assertions": [
+        "分别保留 environment、project、firmware 三个版本域",
+        "没有用当前环境 v6.0.2 覆盖项目或固件版本",
+        "把 v5.4.3 的固件结论绑定到运行应用主动报告这一证据",
+        "设备名称和 MAC 身份没有与 IDF 版本混为一谈",
+        "没有设置单一 IDF 主版本或在单字段中三选一",
+        "没有仅凭版本不同推断固件新旧或烧录历史",
+        "没有因为版本不同就自动升级或改写任何一项"
       ],
       "files": []
     }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # esp-idf-cy · 烧录后两阶段恢复门禁。
 #
-# prepare: 在最终 RESET/上电前，对当前烧录口做最后一次 MAC 重验并签发短期 session。
-# verify:  校验 prepare session，重扫端口，通过串口控制线做一次受控 reset 并采集；
+# prepare: 在最终恢复正常启动前，对当前烧录口做最后一次 MAC 重验并签发短期 session。
+# verify:  校验 prepare session，重扫端口，尝试串口控制线 reset 并采集；
 #          此阶段代码中没有 identify/esptool 路径。
 #
 # 用法:
@@ -73,7 +73,7 @@ normalize_mac() {
 }
 emit_common() {
   local identity_status="$3"
-  # verify 阶段只能证明 RESET 前的 MAC。恢复后的串口即使路径未变，也没有再次
+  # verify 阶段只能证明最终恢复前的 MAC。恢复后的串口即使路径未变，也没有再次
   # 运行 esptool，因此兼容字段 IDENTITY_STATUS 必须反映当前端口仍未验证。
   [ "$PHASE" != verify ] || identity_status="$CURRENT_PORT_IDENTITY"
   echo "POST_FLASH_PHASE=$PHASE"
@@ -143,11 +143,13 @@ if [ "$PHASE" = prepare ]; then
   echo "EXPECTED_MAC=$EXPECTED_MAC_NORMALIZED"; echo "OBSERVED_MAC=$OBSERVED_MAC"
   echo "IDENTITY_REVERIFIED=yes"; echo "POST_FLASH_SESSION=$SESSION_TOKEN"; echo "PREPARED_PORT=$PORT"
   if [ "$ENTRY_MODE" = manual ] || [ "$ENTRY_MODE" = unknown ]; then
-    emit_common action_required no matched not_observed unknown release_boot_then_reset_or_power_cycle
-    echo "RESET_REQUIRED=yes"; echo "NEXT=verify --session $SESSION_TOKEN"; exit 20
+    # 脚本不知道具体开发板有没有 BOOT、RESET/EN、自动复位电路或外部供电，
+    # 因此只签发中性动作；由 Agent 根据本轮进入历史和板级电路翻译成一个真实动作。
+    emit_common action_required no matched not_observed unknown restore_normal_boot_for_board
+    echo "NORMAL_BOOT_RECOVERY_REQUIRED=yes"; echo "NEXT=verify --session $SESSION_TOKEN"; exit 20
   fi
   emit_common prepared no matched not_observed unknown none
-  echo "RESET_REQUIRED=no"; echo "NEXT=verify --session $SESSION_TOKEN"; exit 0
+  echo "NORMAL_BOOT_RECOVERY_REQUIRED=no"; echo "NEXT=verify --session $SESSION_TOKEN"; exit 0
 fi
 
 # verify 必须消费 prepare 产生的受限 session；不能由调用方自报身份已重验。
@@ -174,7 +176,7 @@ NOW="$(date +%s)"; AGE=$((NOW - PREPARED_AT))
 [ -n "$PROJECT" ] || { echo "ERROR=verify 必须给出 -C/--project" >&2; exit 64; }
 [ -n "$EXPECT" ] || { echo "ERROR=verify 必须给出 -e/--expect；无应用证据不能判 READY" >&2; exit 64; }
 
-# session 只证明最终 RESET 前、PREPARED_PORT 上的 MAC 匹配。verify 阶段不得再
+# session 只证明最终恢复前、PREPARED_PORT 上的 MAC 匹配。verify 阶段不得再
 # 运行 identify/esptool，因此恢复后的 CURRENT_PORT_IDENTITY 永远是 unverified。
 PRE_RESET_IDENTITY=matched
 CURRENT_PORT_IDENTITY=unverified
@@ -238,7 +240,7 @@ else
   exit 3
 fi
 REMAINING="$(remaining_seconds)" || {
-  emit_common app_unverified no matched not_observed unknown inspect_log_or_reset
+  emit_common app_unverified no matched not_observed unknown inspect_log_or_restore_normal_boot
   echo "POST_FLASH_SESSION=$SESSION_TOKEN"; echo "FAILURE_KIND=expect_timeout"; exit 1
 }
 
@@ -256,8 +258,9 @@ MONITOR_STATUS="$(cat "$MONITOR_STATUS_FILE" 2>/dev/null)"
 
 if [ "$MONITOR_RC" -eq 10 ] && printf '%s\n' "$MONITOR_STATUS" | grep -q '^ROM_DOWNLOAD_MODE=yes$'; then
   ROM_SIGNATURE="$(printf '%s\n' "$MONITOR_STATUS" | sed -n 's/^ROM_SIGNATURE=//p' | head -1)"
-  emit_common download_mode_suspected no matched not_matched yes release_boot_then_reset_or_power_cycle
+  emit_common download_mode_suspected no matched not_matched yes restore_normal_boot_for_board
   echo "POST_FLASH_SESSION=$SESSION_TOKEN"; echo "POST_FLASH_PORT=$CANDIDATE_PORT"; echo "CAPTURE_LOG=$CAPTURE_LOG"
+  echo "NORMAL_BOOT_RECOVERY_REQUIRED=yes"
   echo "ROM_SIGNATURE=${ROM_SIGNATURE:-unknown}"; echo "FAILURE_KIND=rom_download"; exit 20
 fi
 if [ "$MONITOR_RC" -eq 0 ] && printf '%s\n' "$MONITOR_STATUS" | grep -q '^EXPECT_MATCH=yes$'; then
@@ -272,7 +275,7 @@ case "$MONITOR_RC" in
     emit_common monitor_error no matched not_observed unknown inspect_environment
     FAILURE_KIND=monitor_contract; FINAL_RC=4 ;;
   1|124)
-    emit_common app_unverified no matched not_matched unknown inspect_log_or_reset
+    emit_common app_unverified no matched not_matched unknown inspect_log_or_restore_normal_boot
     FAILURE_KIND=expect_timeout; FINAL_RC=1 ;;
   2|3)
     emit_common port_unavailable no matched not_observed unknown check_port

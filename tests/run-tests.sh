@@ -35,6 +35,7 @@ bash "$ROOT/tests/test_agent_first_contract.sh" || fail agent-first-contract
 bash "$ROOT/tests/test_macos_eim_install.sh" || fail macos-eim-install
 bash "$ROOT/tests/test_install_identity.sh" || fail install-identity
 bash "$ROOT/tests/test_identify_device_versions.sh" || fail identify-device-versions
+python3 "$ROOT/tests/test_device_registry.py" || fail device-registry
 bash "$ROOT/tests/test_project_discovery.sh" || fail project-discovery
 bash "$ROOT/tests/test_network_probe.sh" || fail network-probe
 bash "$ROOT/tests/test_install_readiness.sh" || fail install-readiness

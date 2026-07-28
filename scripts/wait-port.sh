@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # esp-idf-cy · 等板子就绪(插线/进下载模式)后自动继续。
 #
-# 场景:烧录报 "Failed to connect" 或扫不到端口 → agent 先用人话告诉用户怎么操作
-# (按住 BOOT → 点按 RESET → 松开 BOOT),然后跑本脚本挂起等待;用户完成操作、
+# 场景:烧录报 "Failed to connect" 或扫不到端口 → agent 先按具体板子的下载电路
+# 选择一次动作；已经进入下载模式时不重复按 BOOT。用户完成操作后，
 # 端口一出现脚本立即返回候选口。USB 重枚举后端口名可能变,
 # agent 必须重验芯片+MAC 与用户确认的设备一致,才能续烧。
 #
@@ -79,5 +79,5 @@ while [ "$elapsed" -le "$TIMEOUT" ]; do
 done
 
 echo "TIMEOUT=yes(等了 ${TIMEOUT}s 没有端口出现)"
-echo "HINT=让用户确认:①数据线是数据线不是充电线 ②按键顺序:按住 BOOT 不放→点按一下 RESET→松开 BOOT(没有 RESET 键就按住 BOOT 重新插 USB) ③Windows 的 CH340 板子需要驱动" >&2
+echo "HINT=让用户确认:①数据线是数据线不是充电线 ②先看板级电路和本轮状态：已在下载模式就不要再按 BOOT；有 BOOT+RESET/EN 才用按住 BOOT→点按 RESET/EN→松开；只有 BOOT 时按住 BOOT 后真正断电再上电；没有 BOOT 时查当前芯片与板型说明中的下载 strap/厂商恢复方式，不猜固定引脚 ③Windows 的 CH340 板子需要驱动" >&2
 exit 1

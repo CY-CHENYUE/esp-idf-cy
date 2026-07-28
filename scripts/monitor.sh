@@ -5,7 +5,8 @@
 #
 # 用法: bash monitor.sh -p <端口> [-C <项目目录>] [-b <波特率>] [-t <秒,默认30>] [-e <expect正则>] [-R]
 #   -e  等到串口输出匹配该正则就成功退出(退出码 0);不给则只采集 -t 秒日志
-#   -R  监视前先复位板子(重新跑固件,从头看启动日志)
+#   -R  监视前尝试串口控制线复位。API 调用成功也不能证明该板已把 RTS 接到 EN；
+#       控制线不可用时继续采集，不把它等同于实体 RESET/EN 按键。
 #   -t  最长等待秒数;expect 未匹配到超时 → rc=1
 # 退出码:1=expect 超时 2=打开串口失败 3=读取失败 4=缺 pyserial 64=参数错误
 set -u
@@ -73,7 +74,7 @@ rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "MONITOR_RC=$rc" >&2
   case "$rc" in
-    1) echo "HINT=没等到 '$EXPECT'。①手动下载后按 RESET ②重跑 find-port.sh 并重验设备 MAC ③检查波特率和正则" >&2 ;;
+    1) echo "HINT=没等到 '$EXPECT'。①先看本轮进入方式和日志；只有手动下载或 ROM 强证据才恢复正常启动，BOOT 保持释放，有 RESET/EN 就点按，没有则真正断电再上电 ②重跑 find-port.sh 并重验设备 MAC ③检查波特率和正则" >&2 ;;
     2) echo "HINT=串口无法打开;检查端口是否仍存在、是否被其他 monitor 占用以及当前用户权限" >&2 ;;
     3) echo "HINT=串口已打开但读取失败;设备可能断开或 USB 正在重枚举,请重扫并重验 MAC" >&2 ;;
     4) echo "HINT=当前 ESP-IDF Python 环境缺 pyserial;先修复该 IDF 环境,这不是 expect 超时" >&2 ;;

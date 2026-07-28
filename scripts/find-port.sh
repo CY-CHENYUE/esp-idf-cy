@@ -10,9 +10,9 @@ PORTS="$(list_ports)"
 if [ -z "$PORTS" ]; then
   echo "PORT_COUNT=0"
   case "$OS" in
-    mac)     echo "HINT=没扫到串口。检查:①板子插了吗/换根数据线(有的线只供电) ②CH340 板子要装 WCH 驱动且需 V1.7+ 支持 Apple Silicon ③若刚烧完固件端口消失,可能是固件重配了 USB 引脚——按住 BOOT 再点按 RESET 进下载模式" >&2 ;;
-    linux)   echo "HINT=没扫到串口。检查:①板子/数据线 ②权限: sudo usermod -a -G dialout \$USER 后重新登录 ③Ubuntu 的 brltty 会抢占 CH340,可卸载" >&2 ;;
-    windows) echo "HINT=没扫到 COM 口。检查:①板子/数据线 ②CH340 板子装 WCH CH341SER 驱动(全新 Win10/11 常不自带) ③S3 原生 USB 口 Win10+ 免驱,插上就该有" >&2 ;;
+    mac)     echo "HINT=没扫到串口。检查:①板子插了吗/换根数据线(有的线只供电) ②CH340 板子要装 WCH 驱动且需 V1.7+ 支持 Apple Silicon ③刚烧完要验证应用时不要按 BOOT；有 RESET/EN 就点按，没有则真正断电再上电。只有确认要重烧且自动连接失败时，才按该板电路进入下载模式" >&2 ;;
+    linux)   echo "HINT=没扫到串口。检查:①板子/数据线 ②权限: sudo usermod -a -G dialout \$USER 后重新登录 ③Ubuntu 的 brltty 会抢占 CH340,可卸载 ④刚烧完要验证应用时 BOOT 保持释放；按板上 RESET/EN 或真正断电再上电" >&2 ;;
+    windows) echo "HINT=没扫到 COM 口。检查:①板子/数据线 ②CH340 板子装 WCH CH341SER 驱动(全新 Win10/11 常不自带) ③S3 原生 USB 口 Win10+ 免驱 ④刚烧完要验证应用时 BOOT 保持释放；按板上 RESET/EN 或真正断电再上电" >&2 ;;
   esac
   exit 1
 fi

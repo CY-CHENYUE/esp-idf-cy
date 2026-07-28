@@ -15,6 +15,7 @@
 | 电脑上已有 ESP-IDF | 先真实验证。健康环境原样复用，不为追新静默升级；已安装但损坏时修复精确登记路径。 |
 | 用户要写入开发板 | 烧录前读取芯片与 MAC、核对项目 target，并等待用户确认。USB 重枚举后需续写时必须再验身。 |
 | 烧录命令成功 | 先确保板子恢复正常启动，再用应用专用健康日志验证。没有应用证据就不报告闭环完成。 |
+| 用户有多块开发板 | 可在明确同意后保存本机名称；名称只方便显示，真正选择和烧录仍以本次读取的 MAC 为准。 |
 
 ## 你可以直接这样说
 
@@ -41,7 +42,7 @@
 1. **Inspect**：侦察当前 Agent 能力、平台、项目、IDF 来源、Python、工具链、target 和串口。
 2. **Prepare**：区分健康可复用、精确安装损坏、确实缺失三种状态，再决定复用、修复或安装。
 3. **Build**：在同一调用中装配正确环境，尊重项目锁定版本和目标芯片。
-4. **Identify**：读取芯片型号和 MAC。端口名只是运输通道，不是设备身份。
+4. **Identify**：读取芯片型号和 MAC；可选查询用户保存的本机名称。端口名和名称都不代替设备身份。
 5. **Confirm + flash**：核对 target，取得用户明确确认后才写入硬件。
 6. **Verify**：处理 BOOT/RESET 和 USB 重枚举；最终恢复后不再用 esptool 扰动板子，只靠应用日志收口。
 
@@ -105,9 +106,9 @@ Skill 会根据实机动态分流，并先把环境判定为“健康可复用 /
   <img src="assets/readme/safety-gates.svg" width="100%" alt="esp-idf-cy 烧录闭环的三道门禁：读取芯片和 MAC 确认身份，核对 target 并取得用户授权，恢复正常启动后命中应用专用串口日志">
 </p>
 
-1. **Identity**：读取芯片和 MAC。如果烧录/复位导致 USB 重枚举，续写前必须再验原 MAC；不用新端口名代替身份。
+1. **Identity**：读取芯片和 MAC。如果烧录/复位导致 USB 重枚举，续写前必须再验原 MAC；不用新端口名或设备名称代替身份。
 2. **Authority**：核对项目 target，明确告知将要写入的设备，等待用户确认。
-3. **Evidence**：手动进入 ROM 下载模式时，烧录结束后可能需要释放 BOOT 再按 RESET/EN 或重新上电。最终恢复后只有命中应用专用健康标志且无 ROM 下载证据，才会报告 `POST_FLASH_READY=yes`。
+3. **Evidence**：下载与复位方式按具体开发板电路判断。自动下载可直接验证；手动进入 ROM 后只释放实际使用的下载条件，正常启动绝不再次按 BOOT。有 RESET/EN 就点按，没有则真正断电再上电。最终恢复后只有命中应用专用健康标志且无 ROM 下载证据，才会报告 `POST_FLASH_READY=yes`。
 
 ## 适用与不适用
 
@@ -117,6 +118,7 @@ Skill 会根据实机动态分流，并先把环境判定为“健康可复用 /
 - 检查现有 ESP-IDF、Python、工具链和串口是否可用。
 - 编译 ESP32、ESP32-S2、ESP32-S3、ESP32-C3、ESP32-C6 等 ESP-IDF 工程。
 - 安全识别开发板，经用户确认后烧录。
+- 在用户同意后给开发板保存本机名称，并记录来源明确的 IDF 版本快照。
 - 在 Agent 无交互 TTY 时限时采集串口日志。
 - 排查 `idf.py`、环境、下载模式、串口、USB 重枚举和国内网络问题。
 
@@ -155,9 +157,37 @@ Skill 从项目 `build/project_description.json`、环境变量、EIM 登记、I
 
 Agent 会话通常没有交互 TTY。Skill 附带有界 pyserial 采集器，可按超时和健康正则退出；匹配运行在可终止子进程中，且有采集总超时和 64 KiB 窗口限制。人类需要交互调试时仍可在真实终端使用官方 monitor。
 
-### 烧录成功后为什么还可能要按 RESET？
+### 可以给开发板起名字吗？收录时要记 IDF 版本吗？
 
-通过 BOOT 键手动进入 ROM 下载模式时，部分芯片/USB 路径在烧录结束后仍不会重新采样启动引脚。Skill 会明确提示松开 BOOT，按 RESET/EN 或重新上电，再续上应用日志验证。
+可以。第一次成功读取芯片和 MAC 后，Skill 可以让你选择是否把它保存为“桌面 S3”“会议室 C6”等本机名称。跳过不会影响当前任务，也不会自动保存。以后再次连接时，Agent 会先重新读取 MAC，再显示：
+
+```text
+桌面 S3 · ESP32-S3 · MAC …:34:56
+```
+
+名称允许重复，只是显示标签。即使你说“烧到桌面 S3”，Agent 也必须重新扫描、验明完整 MAC、核对 target，并单独取得本轮烧录确认；名称相同、端口相同都不能跳过这些门禁。
+
+IDF 版本会按来源分别记录，而不是写成一个含糊的“设备版本”：
+
+- **环境 IDF**：本次实际激活环境的 `idf.py --version`。
+- **项目 IDF**：当前 build metadata 记录的构建版本。
+- **固件 IDF**：app image 内 `esp_app_desc_t.idf_ver`，或当前运行应用主动报告的版本。
+
+三者可能不同。只连接一块板时，esptool 不能凭芯片和 MAC 通用地知道板上应用由哪个 IDF 构建；没有固件证据就保留未知，也不会为了补齐设备目录而额外读取 flash 或复位。标准 ESP-IDF image 的版本证据见乐鑫官方 [App Image Format](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/app_image_format.html) 和 [esptool image-info](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html)。
+
+设备目录底层不设单一 IDF“主版本”。界面可以把证据充分的“当前固件 IDF”作为一行摘要，但 environment、project 和 firmware 三类来源仍分别保存。如果外部存储只有一个通用版本字段，应先扩展 schema，而不是任选一个或把三类证据塞进同一字符串。版本不同本身也不能证明哪一份固件更旧或已经烧到了板上。
+
+### 每块板烧录时都要按 BOOT / RESET 吗？
+
+不需要。Skill 先尝试这块板的自动下载能力；已经在下载模式时也不会让你重复按 BOOT。只有自动连接失败、又确认尚未进入下载模式时，才按具体开发板的电路选择一次手动动作：
+
+- 有 BOOT 和 RESET/EN：按住 BOOT，点按 RESET/EN，再松开 BOOT。
+- 只有 BOOT：按住 BOOT，真正断电再上电，再松开 BOOT。
+- 没有对应按键：查板型说明、原理图或厂商恢复方式，不会让你寻找不存在的按键。
+
+烧录后恢复正常启动时绝不再次按 BOOT。只有本轮确实手动拉低过 BOOT/下载 strap 才先释放它；随后有 RESET/EN 就点按，没有则真正断电再上电。有电池或外部供电时，只拔 USB 不一定等于断电。自动下载且应用已经正常启动时，这些物理动作都不需要。
+
+BOOT 是板上标签，不是跨芯片固定引脚：例如 ESP32-S3 常用 GPIO0，而 ESP32-C3/C6 的下载 strap 是 GPIO9，并且还要满足对应芯片的其他 strap 条件。应查当前芯片和板型资料，不盲短接。原理依据可参阅乐鑫的 [ESP32-S3 Boot Mode Selection](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html)、[ESP32-C3 Boot Mode Selection](https://docs.espressif.com/projects/esptool/en/latest/esp32c3/advanced-topics/boot-mode-selection.html)、[ESP32-C6 Schematic Checklist](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c6/schematic-checklist.html) 和 [esptool Reset Modes](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/advanced-options.html)。
 
 ## 验证边界
 
@@ -173,6 +203,7 @@ Agent 会话通常没有交互 TTY。Skill 附带有界 pyserial 采集器，可
 
 - `doctor.sh` 会输出本机发现的 IDF 路径；网络诊断只探测安装实际使用的 ESP-IDF GitHub 仓库、JihuLab 镜像和乐鑫下载镜像。
 - `identify-device.sh` 会读取并输出开发板 MAC。
+- 设备名称只在用户明确同意后保存到当前用户的 `.esp-idf-cy/device-registry-v1`（Windows 默认位于 `LOCALAPPDATA`）；不会进入项目或 Git。普通列表只显示 MAC 尾号。
 - `monitor.sh` 会输出串口日志，其中可能含 Wi-Fi、设备标识、业务数据或其他敏感信息。
 - `post-flash-check.sh verify` 会将原始日志保存到系统临时目录，并输出 `CAPTURE_LOG` 路径；诊断后可删除。
 - 把诊断、终端截图或日志公开粘贴到 Issue、论坛或聊天前，请删除用户名、本机路径、MAC、凭据、网络信息和业务数据。
