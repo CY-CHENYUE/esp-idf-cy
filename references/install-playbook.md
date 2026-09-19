@@ -152,8 +152,9 @@ Git Bash 编排时对原生命令清 `MSYSTEM`；只有系统 PowerShell 时直�
 env -u MSYSTEM powershell.exe -NoLogo -NoProfile -Command \
   "winget install --id Espressif.EIM-CLI --exact --source winget --scope user --silent --disable-interactivity --accept-source-agreements --accept-package-agreements"
 # winget 不可用/装完仍不可发现:不要手写 curl 直下 exe,让顶层 install.sh 调
-# scripts/eim-windows.ps1 动态取官方正式 release，并校验 asset SHA256 +
-# Espressif Authenticode 签名后原子落盘。
+# scripts/eim-windows.ps1 动态取官方正式 release，只接受与已验证 tag 绑定的
+# 当前版本化文件名或历史固定文件名且必须唯一，再校验 asset SHA256 +
+# Espressif Authenticode 签名后原子落盘；不通配任意 exe。
 ```
 
 手动拿到的 EIM 也必须先验证 `Get-AuthenticodeSignature` 为 `Valid` 且 signer 是 Espressif;

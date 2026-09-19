@@ -171,8 +171,9 @@ Windows 需要 Agent 宿主提供 Git Bash，或由 Agent 直接用系统 PowerS
 - `--targets` 从板子/项目推导并显式传入(C6→`esp32c6`);候选必须以所选 IDF 的
   `idf.py --list-targets`/当前官方元数据验证,reference中的有限列表不是完整真相;真不知道才用 `all`。
 - Windows 优先用 `winget` 精确包/官方源/用户 scope 安装 EIM;fallback 动态读官方 GitHub release,
-  必须同时通过 release asset SHA256 与 Espressif Authenticode 签名才落盘和执行。EIM 的安装/运行
-  都默认 `--do-not-track true`;不要直接执行未验签的下载 exe。
+  只接受与已验证 tag 绑定的当前版本化 Windows x64 文件名或历史固定文件名，并要求唯一匹配；
+  不用通配符接收任意 exe。之后还必须同时通过 release asset SHA256 与 Espressif Authenticode
+  签名才落盘和执行。EIM 的安装/运行都默认 `--do-not-track true`;不要直接执行未验签的下载 exe。
 - 装完或修复后必须经过严格门禁:先从EIM登记/安装输出锁定**本次实际路径**,清除ambient
   `IDF_PATH`干扰,再真实运行 `idf.py --version`并要求`READY=yes`;仓库元数据版本与
   `idf.py --version` 实际报告版本都必须和请求精确一致;

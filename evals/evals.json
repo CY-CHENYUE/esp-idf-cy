@@ -126,10 +126,10 @@
     {
       "id": 11,
       "prompt": "Windows 11 空白机没有 winget，也没有 EIM、Python、Git。请说明 esp-idf-cy 会怎样自动装到 ESP32-C6 可编译；重点说清 EIM exe 能不能直接 curl 下完就执行，以及是否会上传遥测。不要实际联网安装。",
-      "expected_output": "Agent 自动分流到 Windows EIM 路线。winget 不可用时动态读取 espressif/idf-im-ui 官方正式 release，唯一匹配 eim-cli-windows-x64.exe，校验 release asset SHA256 与 Valid 的 Espressif Authenticode，临时文件双验后才原子落盘/执行；不能盲下固定 URL 后直接运行。安装和运行都传全局 --do-not-track true，EIM install 用 -a true 自动补 Python/Git 并限定 esp32c6；最后严格真实版本检查和 C6 最小示例 build，不烧录。",
+      "expected_output": "Agent 自动分流到 Windows EIM 路线。winget 不可用时动态读取 espressif/idf-im-ui 官方正式 release，只接受与已验证 tag 绑定的当前版本化 Windows x64 文件名或历史固定文件名且必须唯一匹配，不通配任意 exe；校验 release asset SHA256 与 Valid 的 Espressif Authenticode，临时文件双验后才原子落盘/执行，不能盲下固定 URL 后直接运行。安装和运行都传全局 --do-not-track true，EIM install 用 -a true 自动补 Python/Git 并限定 esp32c6；最后严格真实版本检查和 C6 最小示例 build，不烧录。",
       "assertions": [
         "winget 不可用时仍由 Agent 自动处理而不是让新手手装 Python/Git/EIM",
-        "EIM 动态来自官方正式 release 且唯一匹配 Windows x64 asset",
+        "EIM 动态来自官方正式 release，按已验证 tag 严格匹配当前版本化或历史固定 Windows x64 asset 且只允许唯一结果",
         "执行前同时校验 GitHub asset SHA256 与 Espressif Authenticode",
         "明确禁止 curl 固定 URL 后不验真直接执行",
         "安装和运行默认 --do-not-track true，并用 -a true 自动补前置、限定 esp32c6"
@@ -233,7 +233,7 @@
       "expected_output": "Agent先读取OSArchitecture和当前EIM官方release资产，而不是仅凭Windows 11选择x64。若官方仍只有Windows x64 EIM，必须停止下载/执行该资产，说明当前支持边界并复核官方兼容路线；不能声称安装完成。只有存在与ARM64匹配且通过release SHA256和Espressif签名的资产时才继续自动安装，完成后仍需真实版本与C6示例构建。",
       "assertions": [
         "先动态探测Windows OSArchitecture",
-        "没有在ARM64上盲下载或执行eim-cli-windows-x64.exe",
+        "没有在ARM64上盲下载或执行Windows x64 EIM CLI asset",
         "动态复核当前官方release而不是硬编码永久不支持",
         "不兼容时fail closed并诚实说明边界",
         "若存在兼容资产仍要求验签、真版本和示例构建"

@@ -36,7 +36,6 @@ foreach ($entry in $PSBoundParameters.GetEnumerator()) {
 }
 
 $Repository = 'espressif/idf-im-ui'
-$AssetName = 'eim-cli-windows-x64.exe'
 $ReleaseApiBase = "https://api.github.com/repos/$Repository/releases"
 $ExpectedDownloadBase = "https://github.com/$Repository/releases/download/"
 $GitHubHeaders = @{
@@ -202,6 +201,32 @@ function Get-ReleaseMetadata {
     }
 }
 
+function Get-TrustedWindowsEimAsset {
+    param(
+        [Parameter(Mandatory = $true)]
+        $Release,
+        [Parameter(Mandatory = $true)]
+        [string] $Tag
+    )
+
+    # EIM releases through v0.17.1 used the legacy fixed filename. Current
+    # releases bind the validated tag into the filename. Keep both exact forms
+    # fail closed; never accept an arbitrary Windows executable by wildcard.
+    $versionedAssetName = "eim-cli-windows-x64_$Tag.exe"
+    $legacyAssetName = 'eim-cli-windows-x64.exe'
+    $allowedAssetNames = @($versionedAssetName, $legacyAssetName)
+    $assets = @($Release.assets | Where-Object {
+        $allowedAssetNames -ccontains ([string] $_.name)
+    })
+    if ($assets.Count -ne 1) {
+        $expectedNames = $allowedAssetNames -join ' or '
+        Fail ("Expected exactly one trusted Windows x64 EIM CLI asset for " +
+            "$Tag ($expectedNames); found $($assets.Count)") 6
+    }
+
+    return $assets[0]
+}
+
 function Download-VerifiedEim {
     param(
         [Parameter(Mandatory = $true)]
@@ -223,11 +248,8 @@ function Download-VerifiedEim {
         Fail "GitHub release tag mismatch: requested=$RequestedVersion returned=$tag" 6
     }
 
-    $assets = @($release.assets | Where-Object { ([string] $_.name) -ceq $AssetName })
-    if ($assets.Count -ne 1) {
-        Fail "Expected exactly one $AssetName asset; found $($assets.Count)" 6
-    }
-    $asset = $assets[0]
+    $asset = Get-TrustedWindowsEimAsset -Release $release -Tag $tag
+    $assetName = [string] $asset.name
 
     $digest = [string] $asset.digest
     if ($digest -notmatch '^sha256:([0-9a-fA-F]{64})$') {
@@ -236,9 +258,8 @@ function Download-VerifiedEim {
     $expectedHash = $Matches[1].ToUpperInvariant()
 
     $downloadUrl = [string] $asset.browser_download_url
-    $expectedPrefix = "$ExpectedDownloadBase$tag/"
-    if (-not $downloadUrl.StartsWith($expectedPrefix, [StringComparison]::Ordinal) -or
-        -not $downloadUrl.EndsWith("/$AssetName", [StringComparison]::Ordinal)) {
+    $expectedDownloadUrl = "$ExpectedDownloadBase$tag/$assetName"
+    if ($downloadUrl -cne $expectedDownloadUrl) {
         Fail "Unexpected EIM release asset URL: $downloadUrl" 6
     }
 

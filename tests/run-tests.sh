@@ -30,6 +30,8 @@ grep -Fq 'GNU General Public License v3.0 only' "$ROOT/README.md" || fail licens
 pass license-consistency
 
 bash "$ROOT/tests/test_eim_windows_static.sh" || fail eim-windows-static
+bash "$ROOT/tests/test_eim_release_contract.sh" || fail eim-release-contract
+bash "$ROOT/tests/test_eim_release_live.sh" || fail eim-release-live
 bash "$ROOT/tests/test_eim_command_boundary.sh" || fail eim-command-boundary
 bash "$ROOT/tests/test_agent_first_contract.sh" || fail agent-first-contract
 bash "$ROOT/tests/test_macos_eim_install.sh" || fail macos-eim-install

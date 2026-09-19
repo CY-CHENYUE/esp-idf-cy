@@ -55,7 +55,14 @@ require "'CheckPlatform'" platform-action
 require 'api\.github\.com/repos/\$Repository/releases' github-release-api
 require 'ReleaseApiBase/latest' latest-endpoint
 require 'ReleaseApiBase/tags/\$RequestedVersion' exact-tag-endpoint
+reject "\\\$AssetName = 'eim-cli-windows-x64\\.exe'" obsolete-fixed-asset-name
+require '\$versionedAssetName = "eim-cli-windows-x64_\$Tag\.exe"' tag-bound-asset-name
+require "\\\$legacyAssetName = 'eim-cli-windows-x64\\.exe'" legacy-exact-asset-name
+require '\$allowedAssetNames -ccontains \(\[string\] \$_\.name\)' case-sensitive-asset-allowlist
 require '\$assets\.Count -ne 1' unique-asset
+require '\$assetName = \[string\] \$asset\.name' selected-asset-name
+require '\$expectedDownloadUrl = "\$ExpectedDownloadBase\$tag/\$assetName"' exact-selected-name-url
+require '\$downloadUrl -cne \$expectedDownloadUrl' case-sensitive-exact-url
 require '\$asset\.digest' asset-digest
 require '\^sha256:\(\[0-9a-fA-F\]\{64\}\)\$' sha256-digest-shape
 require 'Get-FileHash -LiteralPath \$temporaryPath -Algorithm SHA256' local-sha256
@@ -75,6 +82,22 @@ global_args = text.index("$globalArguments = @(Get-EimGlobalArguments)", run)
 payload = text.index("New-RestrictedArgvFile -Arguments $CommandArgs", run)
 if trust >= payload or global_args >= payload:
     raise SystemExit("all failing validation must precede sensitive payload creation")
+PY
+
+python3 - "$TARGET" <<'PY' || fail download-trust-order
+import pathlib, sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+start = text.index("function Download-VerifiedEim")
+selector = text.index("Get-TrustedWindowsEimAsset -Release $release -Tag $tag", start)
+digest = text.index("$digest = [string] $asset.digest", selector)
+download = text.index("Invoke-WebRequest -UseBasicParsing", digest)
+sha256 = text.index("Get-FileHash -LiteralPath $temporaryPath", download)
+signature = text.index("Get-EspressifSignature -LiteralPath $temporaryPath", sha256)
+execute = text.index("& $temporaryPath --version", signature)
+replace = text.index("[IO.File]::Replace($temporaryPath", execute)
+if not selector < digest < download < sha256 < signature < execute < replace:
+    raise SystemExit("trusted selection, digest, download, hash, signature, execution and install order changed")
 PY
 
 # Download must land in a random sibling temp and only then replace/move.

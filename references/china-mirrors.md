@@ -63,8 +63,9 @@ eim --do-not-track true install -i <IDF_TAG> -t <芯片目标或all> -a true --c
 `CheckPlatform`探测原生架构，不能因为使用国内镜像就跳过架构、release SHA256 或 Espressif Authenticode 校验。
 
 eim 本体下载:winget 不可用时由 `eim-windows.ps1` 动态解析官方正式 release,
-核对 GitHub asset SHA256 与 Espressif Authenticode 双重信任后才原子落盘;不能为绕过网络问题
-而执行未验签的手工下载 exe。
+按已验证 tag 唯一匹配当前版本化 Windows x64 文件名或历史固定文件名，再核对 GitHub asset
+SHA256 与 Espressif Authenticode 双重信任后才原子落盘;不会通配任意 exe，也不能为绕过网络
+问题而执行未验签的手工下载 exe。
 
 限制:EIM 当前 fallback 元数据与 CLI asset 仍来自 GitHub release；“IDF 镜像可达”不等于“EIM 本体
 一定可自举”。GitHub完全阻断且winget不可用时，Agent应复核当期乐鑫官方下载页/企业允许源，仍做
